@@ -102,6 +102,7 @@ export class EatUtil extends (EventEmitter as {
             .filter((i) => i.name in this.foodsByName)
             .filter((i) => {
                 if (i.name === 'fish' && i.metadata === 3) return false // 1.8 fix
+                if (i.name.endsWith('_bucket')) return false // 1.21.11+ data lists fish buckets as food
                 return !this.opts.bannedFood.includes(i.name)
             })
             .sort((a, b) => this.foodsByName[b.name][priority] - this.foodsByName[a.name][priority])
@@ -162,34 +163,37 @@ export class EatUtil extends (EventEmitter as {
      */
     private buildEatingListener(relevantItem: Item, timeout: number) {
         return new Promise<void>((res, rej) => {
+            const cleanup = () => {
+                clearTimeout(timer)
+                this.bot._client.off('entity_status', eatingListener)
+                this.bot.inventory.off('updateSlot', itemListener)
+            }
+
+            const fail = (error: Error) => {
+                cleanup()
+                rej(error)
+            }
+
             const eatingListener = (packet: any) => {
                 if (packet.entityId === this.bot.entity.id && packet.entityStatus === 9) {
-                    this.bot._client.off('entity_status', eatingListener)
-                    this.bot.inventory.off('updateSlot', itemListener)
+                    cleanup()
                     res()
                 }
             }
 
             const itemListener = (slot: number, oldItem: Item | null, newItem: Item | null) => {
                 if (oldItem?.slot === relevantItem.slot && newItem?.type !== relevantItem.type) {
-                    this.bot._client.off('entity_status', eatingListener)
-                    this.bot.inventory.off('updateSlot', itemListener)
-                    rej(new Error(`Item switched early to: ${newItem?.name}!\nItem: ${newItem}`))
+                    fail(new Error(`Item switched early to: ${newItem?.name}!\nItem: ${newItem}`))
                 }
             }
 
+            const timer = setTimeout(() => {
+                fail(new Error(`Eating timed out with a time of ${timeout} milliseconds!`))
+            }, timeout)
+
             this.bot._client.on('entity_status', eatingListener)
             this.bot.inventory.on('updateSlot', itemListener)
-
-            this._rejectionBinding = (error) => {
-                this.bot._client.off('entity_status', eatingListener)
-                this.bot.inventory.off('updateSlot', itemListener)
-                rej(error)
-            }
-
-            setTimeout(() => {
-                rej(new Error(`Eating timed out with a time of ${timeout} milliseconds!`))
-            }, timeout)
+            this._rejectionBinding = fail
         })
     }
 
@@ -219,8 +223,10 @@ export class EatUtil extends (EventEmitter as {
             const equipped = await this.bot.util.inv.customEquip(opts.food, wantedHand)
 
             // if fail to equip, throw error.
-            if (!equipped)
+            if (!equipped) {
+                this._eating = false
                 throw new Error(`Failed to equip: ${opts.food.name}!\nItem: ${opts.food}`)
+            }
         }
 
         // ! begin eating item

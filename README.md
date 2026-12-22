@@ -35,6 +35,8 @@ npm install mineflayer-auto-eat
 ```
 
 > **Warning**: This package is ESM only and does not support CommonJS.
+>
+> Requires Node.js 22 or newer, the same as current versions of mineflayer.
 
 ## Example
 
