@@ -176,13 +176,13 @@ bot.autoEat.cancelEat()
 These options define how the `EatUtil` behaves:
 
 -   **priority** (`FoodPriority`): Defines the priority for choosing food. Acceptable values are `"foodPoints"`, `"saturation"`, `"effectiveQuality"`, and `"saturationRatio"`. Default is `"foodPoints"`.
--   **minHunger** (`number`): If the bot's hunger is less than or equal to this value, the bot will attempt to eat. Default is `15`.
--   **minHealth** (`number`): If the bot's health is less than or equal to this value, the bot will prioritize eating food with higher saturation. Default is `14`.
+-   **minHunger** (`number`): If the bot's hunger is below this value, the bot will attempt to eat. Default is `15`.
+-   **minHealth** (`number`): If the bot's health is below this value, the bot will attempt to eat even if it is not hungry. With a full food bar, it only does so if its best food can be eaten at any time, such as golden apples. Default is `14`.
 -   **bannedFood** (`string[]`): An array of food names that the bot is not allowed to eat. Default includes `"rotten_flesh"`, `"pufferfish"`, `"chorus_fruit"`, `"poisonous_potato"`, `"spider_eye"`.
 -   **returnToLastItem** (`boolean`): If `true`, the bot will re-equip the previous item after eating. Default is `true`.
 -   **offhand** (`boolean`): If `true`, the bot will use the offhand to eat. Default is `false`.
 -   **eatingTimeout** (`number`): The timeout (in milliseconds) for completing the eating action. Default is `3000`.
--   **strictErrors** (`boolean`): If `true`, errors during the eating process will be thrown. Otherwise, they will be logged to the console. Default is `true`.
+-   **strictErrors** (`boolean`): If `true`, errors during the eating process will be thrown. Otherwise, they will be logged to the console. `eatFail` is emitted either way. Default is `true`.
 
 #### EatOpts
 
@@ -203,7 +203,7 @@ bot.autoEat.on('eatStart', (opts) => {
 })
 ```
 
--   **eatFinish**: Emitted when the bot finishes eating.
+-   **eatFinish**: Emitted when the bot has successfully eaten an item.
 
 ```js
 bot.autoEat.on('eatFinish', (opts) => {
@@ -211,7 +211,7 @@ bot.autoEat.on('eatFinish', (opts) => {
 })
 ```
 
--   **eatFail**: Emitted when the bot fails to eat due to an error.
+-   **eatFail**: Emitted when a meal that was started fails, for example because it timed out or was canceled. `eatFinish` is not emitted in that case.
 
 ```js
 bot.autoEat.on('eatFail', (error) => {
