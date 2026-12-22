@@ -188,6 +188,51 @@ for (const version of VERSIONS) {
             assert.equal(server.slots[OFFHAND_SLOT].count, 1)
         })
 
+        it('eats the food given as a registry entry', async () => {
+            await fill({ [HELD_SLOT]: ['cooked_beef', 2], [HELD_SLOT + 1]: ['apple', 2] })
+            await bot.autoEat.eat({ food: bot.registry.foodsByName.apple, equipOldItem: false })
+            assert.equal(server.slots[HELD_SLOT + 1].count, 1)
+            assert.equal(server.slots[HELD_SLOT].count, 2)
+        })
+
+        for (const strictErrors of [true, false]) {
+            it(`emits only eatFail for a failed meal (strictErrors: ${strictErrors})`, async (t) => {
+                await fill({ [HELD_SLOT]: ['bread', 2] })
+                t.mock.method(console, 'error', () => {})
+                const events = []
+                bot.autoEat.on('eatFail', () => events.push('fail'))
+                bot.autoEat.on('eatFinish', () => events.push('finish'))
+                bot.autoEat.setOpts({ eatingTimeout: 100, strictErrors })
+                server.responsive = false
+
+                const meal = bot.autoEat.eat()
+                if (strictErrors) await assert.rejects(meal, /timed out/)
+                else await meal
+                assert.deepEqual(events, ['fail'])
+            })
+        }
+
+        it('only eats always edible food with a full food bar', async () => {
+            const started = []
+            bot.autoEat.on('eatStart', ({ food }) => started.push(food.name))
+            await fill({ [HELD_SLOT]: ['bread', 2] })
+            const hurt = once(bot, 'health')
+            server.setHealth(8, 20)
+            await hurt
+
+            bot.autoEat.enableAuto()
+            bot.emit('physicsTick')
+            await sleep(20)
+            assert.deepEqual(started, [])
+
+            await fill({ [HELD_SLOT]: ['golden_apple', 2] })
+            const finished = once(bot.autoEat, 'eatFinish')
+            bot.emit('physicsTick')
+            await finished
+            bot.autoEat.disableAuto()
+            assert.deepEqual(started, ['golden_apple'])
+        })
+
         it('rejects when there is no food', async () => {
             await fill({ [HELD_SLOT]: ['stick', 1] })
             await assert.rejects(bot.autoEat.eat(), /couldn't find a choice/)

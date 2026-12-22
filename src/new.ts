@@ -42,6 +42,10 @@ const DefaultOpts: IEatUtilOpts = {
     strictErrors: true
 }
 
+/** Foods that can be eaten while the food bar is full. */
+const AlwaysEdible = ['golden_apple', 'enchanted_golden_apple', 'chorus_fruit', 'suspicious_stew', 'honey_bottle']
+const MaxFood = 20
+
 export interface EatUtilEvents {
     eatStart: (opts: SanitizedEatOpts) => void
     eatFail: (error: Error) => void
@@ -124,7 +128,8 @@ export class EatUtil extends (EventEmitter as {
 
         const fsel = sel as MdFood
 
-        return this.bot.util.inv.getAllItems().find((i) => i.type === fsel.id)
+        // match by name, as food ids are wrong in the data of some versions (e.g. 1.16.5, 1.21.4)
+        return this.bot.util.inv.getAllItems().find((i) => i.name === fsel.name)
     }
 
     /**
@@ -238,29 +243,46 @@ export class EatUtil extends (EventEmitter as {
         this.bot.activateItem(opts.offhand)
         this.emit('eatStart', opts)
 
+        let failure: Error | undefined
+
         // Wait for eating to finish, handle errors gracefully if there are, and perform cleanup.
         try {
             await this.buildEatingListener(opts.food, this.opts.eatingTimeout)
         } catch (error) {
-            if (this.opts.strictErrors) throw error // expose error to outer environment
-            else console.error(error)
-
-            this.emit('eatFail', error as Error)
-        } finally {
-            if (opts.equipOldItem && switchedItems && currentItem)
-                this.bot.util.inv.customEquip(currentItem, wantedHand)
-
-            delete this._rejectionBinding
-
-            this._eating = false
-            this.emit('eatFinish', opts)
+            failure = error as Error
         }
+
+        if (opts.equipOldItem && switchedItems && currentItem)
+            this.bot.util.inv.customEquip(currentItem, wantedHand)
+
+        delete this._rejectionBinding
+        this._eating = false
+
+        if (failure == null) {
+            this.emit('eatFinish', opts)
+            return
+        }
+
+        this.emit('eatFail', failure)
+        if (this.opts.strictErrors) throw failure // expose error to outer environment
+        else console.error(failure)
+    }
+
+    /**
+     * With a full food bar the server refuses most foods, so trying to eat them would only time out.
+     */
+    private canEatNow() {
+        if (this.bot.food < MaxFood) return true
+
+        const [best] = this.findBestChoices(this.bot.util.inv.getAllItems(), this.opts.priority)
+        return best != null && AlwaysEdible.includes(best.name)
     }
 
     private statusCheck = async () => {
         if (
             (this.bot.food < this.opts.minHunger || this.bot.health < this.opts.minHealth) &&
-            !this._eating
+            !this._eating &&
+            this.canEatNow()
         ) {
             try {
                 await this.eat()
